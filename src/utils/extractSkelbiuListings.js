@@ -1,15 +1,57 @@
 import * as cheerio from 'cheerio';
+import { findDistrict } from './findDistrict';
 
 function cleanText(value) {
   return value.replace(/\s+/g, ' ').trim();
 }
 
-function extractPrice(text) {
-  const candidates = [...text.matchAll(/(\d[\d\s]{3,})\s*€/g)]
-    .map((match) => Number(match[1].replace(/\s/g, '')))
+function extractPriceCandidates(text) {
+  return [...text.matchAll(/(\d[\d\s]{3,})\s*€/g)]
+    .flatMap((match) => {
+      const groups = match[1].trim().split(/\s+/);
+      return groups.map((_, index) => Number(groups.slice(index).join('')));
+    })
     .filter((value) => Number.isFinite(value) && value >= 10000);
+}
 
-  return candidates.length > 0 ? candidates[0] : 0;
+function choosePrice(text, area) {
+  const candidates = extractPriceCandidates(text);
+
+  if (candidates.length === 0) {
+    return 0;
+  }
+
+  const realistic = area > 0
+    ? candidates.find((price) => price / area >= 200 && price / area <= 30000)
+    : undefined;
+
+  return realistic ?? candidates[0];
+}
+
+function roundLandArea(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function extractLandArea(text) {
+  const squareMetres = extractArea(text);
+
+  if (squareMetres) {
+    return squareMetres;
+  }
+
+  const hectares = text.match(/(\d+(?:[.,]\d+)?)\s*ha(?![A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž])/i);
+
+  if (hectares) {
+    return roundLandArea(Number(hectares[1].replace(',', '.')) * 10000);
+  }
+
+  const ares = text.match(/(\d+(?:[.,]\d+)?)\s*(arų|arai|ar|a)(?![A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž])/i);
+
+  if (ares) {
+    return roundLandArea(Number(ares[1].replace(',', '.')) * 100);
+  }
+
+  return 0;
 }
 
 function extractArea(text) {
@@ -58,19 +100,20 @@ function extractBuildYear(text) {
 
 function extractFloorInfo(text) {
   const patterns = [
-    /(\d+)\s*\/\s*(\d+)/,
-    /(\d+)\s*aukštas\s*iš\s*(\d+)/i,
-    /(\d+)\s*aukšte?\s*iš\s*(\d+)/i
+    /(\d{1,3})\s*aukšt(?:as|e)?\s*iš\s*(\d{1,3})(?!\d)/i,
+    /(?<!\d)(\d{1,3})\s*\/\s*(\d{1,3})(?!\d)/
   ];
 
   for (const pattern of patterns) {
     const match = text.match(pattern);
 
     if (match) {
-      return {
-        floor: Number(match[1]),
-        totalFloors: Number(match[2])
-      };
+      const floor = Number(match[1]);
+      const totalFloors = Number(match[2]);
+
+      if (floor >= 1 && floor <= totalFloors && totalFloors <= 200) {
+        return { floor, totalFloors };
+      }
     }
   }
 
@@ -78,6 +121,20 @@ function extractFloorInfo(text) {
     floor: null,
     totalFloors: null
   };
+}
+
+export function extractSkelbiuId(url = '') {
+  const match = url.match(/-(\d{5,})\.html/);
+
+  return match ? match[1] : '';
+}
+
+export function hasSkelbiuNextPage(html = '') {
+  return html.includes('rel="next"');
+}
+
+export function extractSkelbiuIds(html = '') {
+  return [...new Set([...html.matchAll(/-(\d{5,})\.html/g)].map((match) => match[1]))];
 }
 
 function normalizeSkelbiuUrl(href) {
@@ -133,42 +190,7 @@ function extractListingUrl(container) {
   return listingHref ? normalizeSkelbiuUrl(listingHref) : '';
 }
 
-function extractDistrict(text) {
-  const knownDistricts = [
-    'Naujamiestis',
-    'Paupys',
-    'Santariškės',
-    'Žirmūnai',
-    'Justiniškės',
-    'Pašilaičiai',
-    'Lazdynai',
-    'Senamiestis',
-    'Viršuliškės',
-    'Lazdynėliai',
-    'Naujininkai',
-    'Bukčiai',
-    'Šnipiškės',
-    'Fabijoniškės',
-    'Pilaitė',
-    'Antakalnis',
-    'Karoliniškės',
-    'Valakampiai',
-    'Markučiai',
-    'Bajorai',
-    'Verkiai',
-    'Baltupiai'
-  ];
-
-  for (const district of knownDistricts) {
-    if (text.includes(district)) {
-      return district;
-    }
-  }
-
-  return 'Nenurodyta';
-}
-
-export function extractSkelbiuListings(html, city) {
+export function extractSkelbiuListings(html, city, type = 'Butas') {
   if (!html || typeof html !== 'string') {
     return [];
   }
@@ -192,8 +214,8 @@ export function extractSkelbiuListings(html, city) {
 
       const title = cleanText(titleElement.text()) || text.slice(0, 120);
 
-      const price = extractPrice(text);
-      const area = extractArea(text);
+      const area = type === 'Sklypas' ? extractLandArea(text) : extractArea(text);
+      const price = choosePrice(text, area);
       const rooms = extractRooms(text);
       const buildYear = extractBuildYear(text);
       const { floor, totalFloors } = extractFloorInfo(text);
@@ -207,7 +229,7 @@ export function extractSkelbiuListings(html, city) {
         }
       }
 
-      const district = city === 'Vilnius' ? extractDistrict(`${title} ${text}`) : 'Nenurodyta';
+      const district = findDistrict(city, title, text);
 
       if (!price || !area) {
         return;
@@ -223,10 +245,11 @@ export function extractSkelbiuListings(html, city) {
 
       listings.push({
         id: `skelbiu-${url || dedupeKey}`,
+        externalId: extractSkelbiuId(url),
         title: title || 'Nenurodyta',
         city: city || 'Nenurodyta',
         district,
-        type: 'Butas',
+        type,
         price,
         area,
         rooms,

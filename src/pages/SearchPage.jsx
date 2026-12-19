@@ -1,5 +1,5 @@
 import FiltersPanel from '../components/FiltersPanel';
-import ApiKeyPanel from '../components/ApiKeyPanel';
+
 function SearchPage({
   selectedSource,
   setSelectedSource,
@@ -15,15 +15,11 @@ function SearchPage({
   setMaxPriceFilter,
   minArea,
   setMinArea,
-  sortBy,
-  setSortBy,
   pageCount,
   setPageCount,
   onClearFilters,
   onFetchData,
   isLoading,
-  onSaveAnalysis,
-  isSaving,
   statusMessage
 }) {
   return (
@@ -43,8 +39,6 @@ function SearchPage({
         setMaxPriceFilter={setMaxPriceFilter}
         minArea={minArea}
         setMinArea={setMinArea}
-        sortBy={sortBy}
-        setSortBy={setSortBy}
         pageCount={pageCount}
         setPageCount={setPageCount}
         onClearFilters={onClearFilters}
@@ -52,21 +46,12 @@ function SearchPage({
         isLoading={isLoading}
       />
       <section className="content-section">
-        <h1>PaieÅ¡ka</h1>
-        <p>Pasirink filtrus ir gauk nekilnojamojo turto skelbimÅ³ duomenis.</p>
-        <ApiKeyPanel />
-        <div className="search-page-actions">
-          <button
-            className="secondary-button"
-            onClick={onSaveAnalysis}
-            disabled={isSaving}
-          >
-            {isSaving ? 'Saugoma...' : 'IÅ¡saugoti analizÄ™'}
-          </button>
-        </div>
-        <p>BÅ«sena: {statusMessage}</p>
+        <h1>Duomenų gavimas su filtracija</h1>
+        <p>Pasirink filtrus ir gauk nekilnojamojo turto skelbimų duomenis.</p>
+        <p>Būsena: {statusMessage}</p>
       </section>
     </div>
   );
 }
-export default SearchPage;
+
+export default SearchPage;

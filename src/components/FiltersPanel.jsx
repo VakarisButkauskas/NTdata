@@ -46,19 +46,19 @@ function FiltersPanel({
     <aside className="sidebar left-panel">
       <h2>Filtrai</h2>
       <div className="form-group">
-        <label>DuomenÅ³ Å¡altinis</label>
+        <label>Duomenų šaltinis</label>
         <select
           value={selectedSource}
           onChange={(event) => setSelectedSource(event.target.value)}
         >
-          <option value="all">Visi Å¡altiniai</option>
+          <option value="all">Visi šaltiniai</option>
           <option value="aruodas">Aruodas</option>
           <option value="skelbiu">Skelbiu.lt</option>
           <option value="domoplius">Domoplius</option>
         </select>
       </div>
       <div className="form-group">
-        <label>PuslapiÅ³ kiekis</label>
+        <label>Puslapių kiekis</label>
         <input
           type="number"
           min="1"
@@ -69,7 +69,7 @@ function FiltersPanel({
         />
       </div>
       <div className="form-group">
-        <label>PaieÅ¡ka</label>
+        <label>Paieška</label>
         <input
           type="text"
           placeholder="Pavadinimas arba rajonas"
@@ -135,12 +135,12 @@ function FiltersPanel({
           onChange={(event) => setSortBy(event.target.value)}
         >
           <option value="none">Nerikiuoti</option>
-          <option value="price-asc">Kaina didÄ—jimo tvarka</option>
-          <option value="price-desc">Kaina maÅ¾Ä—jimo tvarka</option>
-          <option value="area-asc">Plotas didÄ—jimo tvarka</option>
-          <option value="area-desc">Plotas maÅ¾Ä—jimo tvarka</option>
-          <option value="pricePerSqm-asc">Kaina / mÂ² didÄ—jimo tvarka</option>
-          <option value="pricePerSqm-desc">Kaina / mÂ² maÅ¾Ä—jimo tvarka</option>
+          <option value="price-asc">Kaina didėjimo tvarka</option>
+          <option value="price-desc">Kaina mažėjimo tvarka</option>
+          <option value="area-asc">Plotas didėjimo tvarka</option>
+          <option value="area-desc">Plotas mažėjimo tvarka</option>
+          <option value="pricePerSqm-asc">Kaina / m² didėjimo tvarka</option>
+          <option value="pricePerSqm-desc">Kaina / m² mažėjimo tvarka</option>
         </select>
       </div>
       <button
@@ -156,7 +156,7 @@ function FiltersPanel({
         className="secondary-button filter-clear-button"
         onClick={onClearFilters}
       >
-        IÅ¡valyti filtrus
+        Išvalyti filtrus
       </button>
     </aside>
   );

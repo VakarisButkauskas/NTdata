@@ -1,36 +1,5 @@
 import * as cheerio from 'cheerio';
-
-const KNOWN_DISTRICTS = [
-  'Antakalnis',
-  'Bajorai',
-  'Baltupiai',
-  'Centras',
-  'Degeniai',
-  'Fabijoniškės',
-  'Gariūnai',
-  'Grigiškės',
-  'Jeruzalė',
-  'Justiniškės',
-  'Karoliniškės',
-  'Lazdynai',
-  'Lazdynėliai',
-  'Naujamiestis',
-  'Naujininkai',
-  'Paupys',
-  'Pašilaičiai',
-  'Pilaitė',
-  'Santariškės',
-  'Senamiestis',
-  'Šeškinė',
-  'Šnipiškės',
-  'Užupis',
-  'Verkiai',
-  'Viršuliškės',
-  'Vilkpėdė',
-  'Žirmūnai',
-  'Žvėrynas',
-  'Bukčiai'
-];
+import { findDistrict, separateGluedWords } from './findDistrict';
 
 function cleanText(value = '') {
   return value.replace(/\s+/g, ' ').trim();
@@ -45,34 +14,6 @@ function normalizeText(value = '') {
     .replace(/-/g, ' ');
 }
 
-function normalizeDistrictName(value = '') {
-  return value
-    .toString()
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, '')
-    .replace(/-/g, '');
-}
-
-function extractDistrict(rawTitle, fullText) {
-  const normalizedTitle = normalizeDistrictName(rawTitle);
-  const normalizedFullText = normalizeDistrictName(fullText);
-
-  for (const district of KNOWN_DISTRICTS) {
-    const normalizedDistrict = normalizeDistrictName(district);
-
-    if (
-      normalizedTitle.startsWith(normalizedDistrict) ||
-      normalizedTitle.includes(normalizedDistrict) ||
-      normalizedFullText.includes(normalizedDistrict)
-    ) {
-      return district;
-    }
-  }
-
-  return 'Nenurodyta';
-}
-
 function extractStreet(rawTitle, district) {
   if (!rawTitle) {
     return 'Nenurodyta';
@@ -84,7 +25,7 @@ function extractStreet(rawTitle, district) {
 
   const normalizedTitle = rawTitle.trim();
   const districtRegex = new RegExp(`^${district}\\s*`, 'i');
-  const street = normalizedTitle.replace(districtRegex, '').trim();
+  const street = normalizedTitle.replace(districtRegex, '').replace(/^[,\s]+/, '').trim();
 
   if (street) {
     return street;
@@ -127,6 +68,32 @@ function extractArea(text) {
   return Number(match[1].replace(',', '.'));
 }
 
+function roundArea(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function extractLandArea(text) {
+  const squareMetres = extractArea(text);
+
+  if (squareMetres) {
+    return squareMetres;
+  }
+
+  const hectares = text.match(/(\d+(?:[.,]\d+)?)\s*ha\b/i);
+
+  if (hectares) {
+    return roundArea(Number(hectares[1].replace(',', '.')) * 10000);
+  }
+
+  const ares = text.match(/(\d+(?:[.,]\d+)?)\s*a\b/i);
+
+  if (ares) {
+    return roundArea(Number(ares[1].replace(',', '.')) * 100);
+  }
+
+  return 0;
+}
+
 function extractRooms(text) {
   const roomPatterns = [
     /(\d+)\s*k\./i,
@@ -163,19 +130,20 @@ function extractBuildYear(text) {
 
 function extractFloorInfo(text) {
   const patterns = [
-    /(\d+)\s*\/\s*(\d+)/,
-    /(\d+)\s*aukštas\s*iš\s*(\d+)/i,
-    /(\d+)\s*aukšte?\s*iš\s*(\d+)/i
+    /(\d{1,3})\s*aukšt(?:as|e)?\s*iš\s*(\d{1,3})(?!\d)/i,
+    /(?<!\d)(\d{1,3})\s*\/\s*(\d{1,3})(?!\d)/
   ];
 
   for (const pattern of patterns) {
     const match = text.match(pattern);
 
     if (match) {
-      return {
-        floor: Number(match[1]),
-        totalFloors: Number(match[2])
-      };
+      const floor = Number(match[1]);
+      const totalFloors = Number(match[2]);
+
+      if (floor >= 1 && floor <= totalFloors && totalFloors <= 200) {
+        return { floor, totalFloors };
+      }
     }
   }
 
@@ -187,6 +155,7 @@ function extractFloorInfo(text) {
 
 function extractListingUrl(container) {
   const href =
+    container.find('a[href*="/butai-"]').first().attr('href') ||
     container.find('a').first().attr('href') ||
     container.find('.object-title a').attr('href') ||
     container.find('h3 a').attr('href');
@@ -232,7 +201,86 @@ function buildDuplicateKey(listing) {
   ].join('|');
 }
 
-export function extractAruodasListings(html, city) {
+export function extractAruodasId(url = '') {
+  const match = url.match(/-(\d+)\/?(?:[?#]|$)/);
+
+  return match ? match[1] : '';
+}
+
+export function countAruodasCards(html = '') {
+  return cheerio.load(html)('.object-row, .list-row, .search-advert, article').length;
+}
+
+export function extractAruodasFirstCardId(html = '') {
+  return cheerio.load(html)('.object-row').first().attr('data-advert-id') || '';
+}
+
+export function extractAruodasCardIds(html = '') {
+  const $ = cheerio.load(html);
+
+  return $('.object-row')
+    .toArray()
+    .map((element) => $(element).attr('data-advert-id') || '');
+}
+
+export function extractAruodasLastPage(html = '') {
+  const pages = [...html.matchAll(/\/puslapis\/(\d+)\//g)].map((match) => Number(match[1]));
+
+  return pages.length > 0 ? Math.max(...pages) : 1;
+}
+
+function extractProjectFlatListings($, city, type, seen) {
+  const flats = [];
+
+  $('tr[id^="objectRow"]').each((index, element) => {
+    const row = $(element);
+    const externalId = (row.attr('id') || '').replace(/^objectRow\d*-/, '');
+    const container = row.closest('.object-row, .list-row, article');
+    const containerText = cleanText(container.text());
+    const rawTitle = separateGluedWords(
+      cleanText(container.find('h3, h2, .list-adress-v2').first().text())
+    ) || containerText.slice(0, 120);
+    const text = cleanText(row.text());
+    const price = extractPrice(text);
+    const area = extractArea(text);
+    const rooms = extractRooms(text);
+    const buildYear = extractBuildYear(containerText);
+    const { floor, totalFloors } = extractFloorInfo(text);
+    const url = extractListingUrl(row);
+    const district = findDistrict(city, rawTitle, containerText);
+    const street = extractStreet(rawTitle, district);
+
+    const listing = {
+      id: buildListingId(url, district, street, price, area, rooms),
+      externalId,
+      title: street || 'Nenurodyta',
+      city: city || 'Nenurodyta',
+      district,
+      type,
+      price,
+      area,
+      rooms,
+      buildYear,
+      floor,
+      totalFloors,
+      url,
+      source: 'aruodas'
+    };
+
+    const duplicateKey = buildDuplicateKey(listing);
+
+    if (!externalId || !price || !area || price < 10000 || seen.has(duplicateKey)) {
+      return;
+    }
+
+    seen.add(duplicateKey);
+    flats.push(listing);
+  });
+
+  return flats;
+}
+
+export function extractAruodasListings(html, city, type = 'Butas') {
   if (!html || typeof html !== 'string') {
     return [];
   }
@@ -251,15 +299,15 @@ export function extractAruodasListings(html, city) {
       }
 
       const rawTitle =
-        cleanText(
+        separateGluedWords(cleanText(
           container
             .find('h3, h2, .list-adress-v2, .object-title a, .advert-flex .title')
             .first()
             .text()
-        ) || text.slice(0, 120);
+        )) || text.slice(0, 120);
 
       const price = extractPrice(text);
-      const area = extractArea(text);
+      const area = type === 'Sklypas' ? extractLandArea(text) : extractArea(text);
       const rooms = extractRooms(text);
       const buildYear = extractBuildYear(text);
       const { floor, totalFloors } = extractFloorInfo(text);
@@ -273,15 +321,16 @@ export function extractAruodasListings(html, city) {
         return;
       }
 
-      const district = city === 'Vilnius' ? extractDistrict(rawTitle, text) : 'Nenurodyta';
+      const district = findDistrict(city, rawTitle, text);
       const street = extractStreet(rawTitle, district);
 
       const listing = {
         id: buildListingId(url, district, street, price, area, rooms),
+        externalId: extractAruodasId(url),
         title: street || 'Nenurodyta',
         city: city || 'Nenurodyta',
         district,
-        type: 'Butas',
+        type,
         price,
         area,
         rooms,
@@ -302,6 +351,8 @@ export function extractAruodasListings(html, city) {
       listings.push(listing);
     }
   );
+
+  listings.push(...extractProjectFlatListings($, city, type, seen));
 
   return listings;
 }

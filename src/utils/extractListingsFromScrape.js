@@ -16,15 +16,15 @@ export function extractListingsFromScrape(scrapeResults) {
     let extracted = [];
 
     if (source === 'aruodas') {
-      extracted = extractAruodasListings(html, result.city);
+      extracted = extractAruodasListings(html, result.city, result.type);
     }
 
     if (source === 'skelbiu') {
-      extracted = extractSkelbiuListings(html, result.city);
+      extracted = extractSkelbiuListings(html, result.city, result.type);
     }
 
     if (source === 'domoplius') {
-      extracted = extractDomopliusListings(html);
+      extracted = extractDomopliusListings(html, result.city, result.type);
     }
 
     allListings.push(...extracted);
